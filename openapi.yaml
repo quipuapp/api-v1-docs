@@ -2449,7 +2449,10 @@ paths:
                     `initial` creates a subcategory for each item and overwrites the `description`
                     of one that already exists at that `account` code. `update` only creates
                     subcategories that don't exist yet — an item whose `account` already exists is
-                    left untouched and reported as `skipped`.
+                    left untouched and reported as `skipped`, unless that subcategory still has the
+                    placeholder name (its suffix) it gets when created from a contact's or document's
+                    accounting number: then a non-blank `description` is applied and the item is
+                    reported as `updated`.
                 data:
                   type: array
                   maxItems: 500
@@ -3825,7 +3828,8 @@ components:
               description: >
                 Full accounting account code for this contact's income counterpart account
                 (group 7). Resolves and sets the `income_category`/`income_subcategory`
-                relationships from it (creating the subcategory if it doesn't exist yet), and
+                relationships from it (creating the subcategory, named after its suffix, if it doesn't
+                exist yet), and
                 activates that category for the owner. Prefix must match one of the owner's
                 income categories.
             expense_accounting_number:
@@ -3834,7 +3838,8 @@ components:
               description: >
                 Full accounting account code for this contact's expense counterpart account
                 (group 6/2). Resolves and sets the `expense_category`/`expense_subcategory`
-                relationships from it (creating the subcategory if it doesn't exist yet), and
+                relationships from it (creating the subcategory, named after its suffix, if it doesn't
+                exist yet), and
                 activates that category for the owner. Prefix must match one of the owner's
                 expense or asset categories.
             pdf_language:

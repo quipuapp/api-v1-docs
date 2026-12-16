@@ -6,10 +6,11 @@ info:
     REST API for Quipu invoicing and accounting software. JSON API format.
     All requests require `Accept: application/vnd.quipu.v1+json` header,
     except `POST /oauth/token`, which is a plain OAuth2 endpoint and
-    returns `application/json` (not JSON:API).
+    returns `application/json` (not JSON:API), and `GET /sso`, which is a
+    browser redirect (see the Integrations section).
 
     ## Authentication
-    All endpoints except `POST /oauth/token` require a valid OAuth2 Bearer
+    All endpoints except `POST /oauth/token` and `GET /sso` require a valid OAuth2 Bearer
     token passed via the `Authorization` header.
 
     ### Obtaining an access token
@@ -167,7 +168,8 @@ tags:
       {"email": "user@example.com", "expiration": 1797353707}
       ```
 
-      - `email`: the email of the Quipu user to sign in.
+      - `email`: the email of the Quipu user to sign in. Take it from the user's authenticated session on your site,
+        never from a form field or URL parameter: anyone who can choose it can sign in as that user.
       - `expiration`: Unix timestamp in seconds. It must be in the future and **at most 10 minutes ahead**. Build a
         new link on every click.
 
@@ -179,6 +181,9 @@ tags:
 
       The user must already exist in Quipu and be either an employee of your bookkeeper account or a user of one of
       your clients' accounts. After signing in the user lands on their usual start page.
+
+      If the browser already has an open Quipu session, the link is ignored and that session is kept, even if it
+      belongs to a different user.
 
       ### Examples
 
@@ -205,10 +210,13 @@ tags:
       ```
 
       ### Troubleshooting
-      Quipu never says why a link is rejected: every failure redirects to the login page. Check that the `token`
-      is yours, the clock of your server is right, `expiration` is within the next 10 minutes, the email belongs to
-      a user of your account, and the payload was encrypted with the private key that matches the public key you
-      gave to Quipu.
+      Quipu never says why a link is rejected.
+
+      - **The user lands on the login page**: check that the `token` is yours, the clock of your server is right,
+        `expiration` is within the next 10 minutes, and the email belongs to a user of your account.
+      - **The user sees an error page (500)**: the payload could not be read. Check that it was encrypted with the
+        private key that matches the public key you gave to Quipu, with PKCS#1 v1.5 padding, and that it is the
+        JSON described above with both fields.
 
 paths:
   # ── Authentication ───────────────────────────────────────────────────────
@@ -3030,10 +3038,13 @@ paths:
       responses:
         "302":
           description: |
-            Always a redirect:
+            A redirect:
             - Valid link: the user is signed in and sent to the application.
-            - Any problem (unknown token, wrong key, expired link, unknown email, user not linked to the
-              bookkeeper): the user is sent to the login page. The reason is not disclosed.
+            - Rejected link (unknown token, expired link, unknown email, user not linked to the bookkeeper): the
+              user is sent to the login page. The reason is not disclosed.
+
+            A payload that cannot be decrypted with the bookkeeper's public key, or is not the expected JSON,
+            returns a `500` error page instead.
           headers:
             Location:
               description: The application, or the login page when the link is rejected.

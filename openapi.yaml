@@ -3832,18 +3832,18 @@ components:
               description: >
                 Full accounting account code for this contact's income counterpart account
                 (group 7). Resolves and sets the `income_category`/`income_subcategory`
-                relationships from it (creating the subcategory if it doesn't exist yet), and
-                activates that category for the owner. Prefix must match one of the owner's
-                income categories.
+                relationships from it and activates that category for the owner. If the subcategory
+                doesn't exist yet, nothing is set for this account (no subcategory is created). Prefix
+                must match one of the owner's income categories.
             expense_accounting_number:
               type: string
               example: "62900124"
               description: >
                 Full accounting account code for this contact's expense counterpart account
                 (group 6/2). Resolves and sets the `expense_category`/`expense_subcategory`
-                relationships from it (creating the subcategory if it doesn't exist yet), and
-                activates that category for the owner. Prefix must match one of the owner's
-                expense or asset categories.
+                relationships from it and activates that category for the owner. If the subcategory
+                doesn't exist yet, nothing is set for this account (no subcategory is created). Prefix
+                must match one of the owner's expense or asset categories.
             pdf_language:
               type: string
               description: Language used when rendering PDF documents for this contact.

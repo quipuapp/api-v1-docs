@@ -173,6 +173,10 @@ tags:
       - `expiration`: Unix timestamp in seconds. It must be in the future and **at most 10 minutes ahead**. Build a
         new link on every click.
 
+      With a 2048-bit key and PKCS#1 v1.5 padding the JSON can be at most **245 bytes**. With the compact JSON of the
+      example (no spaces) that leaves about 209 bytes for the `email`. Check the size before encrypting and, if it
+      does not fit, do not build the link: never truncate the email, because it would sign in a different user.
+
       Encode the result as URL-safe Base64 (`-` and `_` instead of `+` and `/`) and send the user to:
 
       ```
@@ -3043,11 +3047,18 @@ paths:
             - Rejected link (unknown token, expired link, unknown email, user not linked to the bookkeeper): the
               user is sent to the login page. The reason is not disclosed.
 
-            A payload that cannot be decrypted with the bookkeeper's public key, or is not the expected JSON,
-            returns a `500` error page instead.
           headers:
             Location:
               description: The application, or the login page when the link is rejected.
+              schema:
+                type: string
+        "500":
+          description: >-
+            The payload could not be read: it was not encrypted with the private key that matches the public key
+            Quipu has, or it is not the expected JSON with `email` and `expiration`. The body is the HTML error page
+            of Quipu, not a JSON error.
+          content:
+            text/html:
               schema:
                 type: string
 

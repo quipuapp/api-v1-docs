@@ -6,10 +6,11 @@ info:
     REST API for Quipu invoicing and accounting software. JSON API format.
     All requests require `Accept: application/vnd.quipu.v1+json` header,
     except `POST /oauth/token`, which is a plain OAuth2 endpoint and
-    returns `application/json` (not JSON:API).
+    returns `application/json` (not JSON:API), and `GET /sso`, which is a
+    browser redirect (see the Integrations section).
 
     ## Authentication
-    All endpoints except `POST /oauth/token` require a valid OAuth2 Bearer
+    All endpoints except `POST /oauth/token` and `GET /sso` require a valid OAuth2 Bearer
     token passed via the `Authorization` header.
 
     ### Obtaining an access token
@@ -143,6 +144,83 @@ tags:
   - name: Economic Activities
     x-internal: true
     description: "Read-only. Only available for owners with a supported accounting-software integration enabled (Aplifisa integration only.)"
+  - name: Integrations
+    description: |
+      ## Single sign-on for bookkeepers
+
+      Lets a bookkeeper's own website (intranet, client portal) sign its users in to Quipu without asking for the
+      password again. The bookkeeper's site builds a short-lived signed link and sends the user to `GET /sso`.
+      It is a browser redirect, not an API call: it does not use the OAuth2 Bearer token of the rest of this API.
+
+      ### Set up
+      1. Generate an RSA key pair (2048 bits) and keep the private key on your server. The public key is the only
+         thing Quipu needs.
+      2. Ask Quipu support to enable single sign-on for your account and send them the public key (PEM). They give
+         you your `token`, the identifier of your account in the link. Quipu stores one public key per bookkeeper,
+         and it cannot be changed from the app.
+
+      ### Build the link
+      Create this JSON and encrypt it with your **private** key (RSA, PKCS#1 v1.5 padding, the operation known as
+      "private encrypt"). Quipu decrypts it with your public key, so only the owner of the private key can build a
+      valid link:
+
+      ```json
+      {"email": "user@example.com", "expiration": 1797353707}
+      ```
+
+      - `email`: the email of the Quipu user to sign in. Take it from the user's authenticated session on your site,
+        never from a form field or URL parameter: anyone who can choose it can sign in as that user.
+      - `expiration`: Unix timestamp in seconds. It must be in the future and **at most 10 minutes ahead**. Build a
+        new link on every click.
+
+      With a 2048-bit key and PKCS#1 v1.5 padding the JSON can be at most **245 bytes**. With the compact JSON of the
+      example (no spaces) that leaves about 209 bytes for the `email`. Check the size before encrypting and, if it
+      does not fit, do not build the link: never truncate the email, because it would sign in a different user.
+
+      Encode the result as URL-safe Base64 (`-` and `_` instead of `+` and `/`) and send the user to:
+
+      ```
+      https://getquipu.com/sso?version=2&token=<token>&encoded_encrypted_payload=<payload>
+      ```
+
+      The user must already exist in Quipu and be either an employee of your bookkeeper account or a user of one of
+      your clients' accounts. After signing in the user lands on their usual start page.
+
+      If the browser already has an open Quipu session, the link is ignored and that session is kept, even if it
+      belongs to a different user.
+
+      ### Examples
+
+      Node.js:
+
+      ```js
+      const crypto = require('crypto')
+
+      const payload = JSON.stringify({ email, expiration: Math.floor(Date.now() / 1000) + 300 })
+      const encrypted = crypto.privateEncrypt(
+        { key: privateKeyPem, padding: crypto.constants.RSA_PKCS1_PADDING },
+        Buffer.from(payload)
+      )
+      const url = `https://getquipu.com/sso?version=2&token=${token}&encoded_encrypted_payload=${encrypted.toString('base64url')}`
+      ```
+
+      PHP:
+
+      ```php
+      $payload = json_encode(['email' => $email, 'expiration' => time() + 300]);
+      openssl_private_encrypt($payload, $encrypted, openssl_pkey_get_private($privateKeyPem), OPENSSL_PKCS1_PADDING);
+      $encoded = rtrim(strtr(base64_encode($encrypted), '+/', '-_'), '=');
+      $url = "https://getquipu.com/sso?version=2&token={$token}&encoded_encrypted_payload={$encoded}";
+      ```
+
+      ### Troubleshooting
+      Quipu never says why a link is rejected.
+
+      - **The user lands on the login page**: check that the `token` is yours, the clock of your server is right,
+        `expiration` is within the next 10 minutes, and the email belongs to a user of your account.
+      - **The user sees an error page (500)**: the payload could not be read. Check that it was encrypted with the
+        private key that matches the public key you gave to Quipu, with PKCS#1 v1.5 padding, and that it is the
+        JSON described above with both fields.
 
 paths:
   # ── Authentication ───────────────────────────────────────────────────────
@@ -2926,6 +3004,63 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+
+  # ── Integrations ─────────────────────────────────────────────────────────
+  /sso:
+    get:
+      operationId: singleSignOn
+      summary: Single sign-on for bookkeepers
+      description: |
+        Signs a user in from the bookkeeper's own website and redirects to the application. See the description of
+        the **Integrations** section for how to set it up and build the `encoded_encrypted_payload`.
+
+        Not an API call: there is no JSON body and no Bearer token. Open it in the user's browser.
+      tags: [Integrations]
+      security: []
+      parameters:
+        - name: version
+          in: query
+          required: true
+          description: Version of the protocol. Always `2`. Version 1 is no longer accepted.
+          schema:
+            type: integer
+            enum: [2]
+        - name: token
+          in: query
+          required: true
+          description: Identifier of the bookkeeper account, given by Quipu support when single sign-on is enabled.
+          schema:
+            type: string
+        - name: encoded_encrypted_payload
+          in: query
+          required: true
+          description: >-
+            URL-safe Base64 of the JSON `{"email": "...", "expiration": <unix timestamp>}` encrypted with the
+            bookkeeper's RSA private key. `expiration` must be at most 10 minutes ahead.
+          schema:
+            type: string
+      responses:
+        "302":
+          description: |
+            A redirect:
+            - Valid link: the user is signed in and sent to the application.
+            - Rejected link (unknown token, expired link, unknown email, user not linked to the bookkeeper): the
+              user is sent to the login page. The reason is not disclosed.
+
+          headers:
+            Location:
+              description: The application, or the login page when the link is rejected.
+              schema:
+                type: string
+        "500":
+          description: >-
+            The payload could not be read: it was not encrypted with the private key that matches the public key
+            Quipu has, or it is not the expected JSON with `email` and `expiration`. The body is the HTML error page
+            of Quipu, not a JSON error.
+          content:
+            text/html:
+              schema:
+                type: string
 
 # ═════════════════════════════════════════════════════════════════════════
 # Components
